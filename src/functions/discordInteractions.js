@@ -6,6 +6,7 @@ const {
   InteractionResponseType,
   MessageFlags,
   verifyDiscordRequest,
+  isAuthorized,
 } = require('../discordInteractions');
 const { parseRepoUrl, listBranches } = require('../github');
 const { handleDispatch, handleIssues, handleDeploy, handleDeployStorybook, handleSmokeTestLive, handleDiffWithDeployed, handleDiff} = require('../dispatchWorker');
@@ -45,6 +46,23 @@ async function discordInteractions(request, context) {
 
   if (interaction.type === InteractionType.PING) {
     return { status: 200, jsonBody: { type: InteractionResponseType.PONG } };
+  }
+
+  if (!isAuthorized(interaction, process.env.DISCORD_ALLOWED_ROLE_IDS)) {
+    context.log(`Denied ${interaction.data?.name} for user ${interaction.member?.user?.id ?? interaction.user?.id}`);
+    if (interaction.type === InteractionType.APPLICATION_COMMAND_AUTOCOMPLETE) {
+      return {
+        status: 200,
+        jsonBody: { type: InteractionResponseType.APPLICATION_COMMAND_AUTOCOMPLETE_RESULT, data: { choices: [] } },
+      };
+    }
+    return {
+      status: 200,
+      jsonBody: {
+        type: InteractionResponseType.CHANNEL_MESSAGE_WITH_SOURCE,
+        data: { content: 'You do not have permission to use this command.', flags: MessageFlags.EPHEMERAL },
+      },
+    };
   }
 
   if (interaction.type === InteractionType.APPLICATION_COMMAND_AUTOCOMPLETE) {

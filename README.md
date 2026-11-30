@@ -161,6 +161,7 @@ you need to configure to deploy to your Azure subscription.
 | -------------------- | -------------------------- | ------------------------------------------------------------------------- |
 | `DISCORD_WEBHOOK_URL` | `helloDiscord`             | Discord webhook URL for posting messages.                                 |
 | `DISCORD_PUBLIC_KEY` | Slash commands             | Discord application public key; verifies request signatures.              |
+| `DISCORD_ALLOWED_ROLE_IDS` | Slash commands       | Comma-separated role IDs allowed to run slash commands; unset = all denied. |
 
 ### Workflow dispatch settings
 

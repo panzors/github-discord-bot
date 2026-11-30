@@ -142,6 +142,7 @@ available at runtime.
 | ---------------------- | ----------------- | ----------- |
 | `DISCORD_WEBHOOK_URL`  | `helloDiscord`        | The Discord webhook URL to post messages to. |
 | `DISCORD_PUBLIC_KEY`   | `discordInteractions` | Discord application public key; verifies inbound slash-command requests. See [SLASH_COMMANDS.md](SLASH_COMMANDS.md). |
+| `DISCORD_ALLOWED_ROLE_IDS` | `discordInteractions` | Comma-separated Discord role IDs allowed to run slash commands. Unset or empty = nobody can run them. |
 | `TARGET_GITHUB_TOKEN`  | `triggerWorkflow`, `discordInteractions` | GitHub token authorized to dispatch workflows on the target repo. Use a fine-grained PAT with **Actions: read and write** on that repo, or a classic PAT with the `workflow` scope. |
 | `TARGET_REPO_URL`      | `triggerWorkflow`, `discordInteractions` | Target repository, e.g. `https://github.com/owner/repo` (or `owner/repo`). |
 | `TARGET_WORKFLOW_FILE` | `triggerWorkflow`, `discordInteractions` | Workflow file name to trigger, e.g. `ci.yml` (or its numeric workflow id). |

@@ -70,7 +70,23 @@ function verifyDiscordRequest({ publicKey, signature, timestamp, rawBody }) {
   }
 }
 
+/**
+ * True if the invoking guild member holds at least one of the allowed role IDs.
+ * Fails closed: no allowed roles configured, or no guild member (e.g. a DM), means denied.
+ * `member.roles` comes from the signed payload, so it can be trusted once the signature is verified.
+ *
+ * @param {object} interaction - The parsed Discord interaction.
+ * @param {string} [allowedRoleIds] - Comma-separated role IDs (DISCORD_ALLOWED_ROLE_IDS).
+ * @returns {boolean}
+ */
+function isAuthorized(interaction, allowedRoleIds) {
+  const allowed = (allowedRoleIds ?? '').split(',').map(r => r.trim()).filter(Boolean);
+  const roles = interaction?.member?.roles ?? [];
+  return allowed.some(r => roles.includes(r));
+}
+
 module.exports = {
+  isAuthorized,
   InteractionType,
   InteractionResponseType,
   MessageFlags,

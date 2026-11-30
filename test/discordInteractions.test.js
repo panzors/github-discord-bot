@@ -71,3 +71,19 @@ test('verifyDiscordRequest throws when the public key is missing', () => {
     /Missing Discord public key/
   );
 });
+
+const { isAuthorized } = require('../src/discordInteractions');
+
+test('isAuthorized allows a member holding an allowed role', () => {
+  assert.strictEqual(isAuthorized({ member: { roles: ['1', '2'] } }, '3, 2'), true);
+});
+
+test('isAuthorized denies a member without an allowed role', () => {
+  assert.strictEqual(isAuthorized({ member: { roles: ['1'] } }, '2,3'), false);
+});
+
+test('isAuthorized fails closed when no roles are configured or there is no member', () => {
+  assert.strictEqual(isAuthorized({ member: { roles: ['1'] } }, undefined), false);
+  assert.strictEqual(isAuthorized({ member: { roles: ['1'] } }, ' , '), false);
+  assert.strictEqual(isAuthorized({ user: { id: '9' } }, '1'), false);
+});
