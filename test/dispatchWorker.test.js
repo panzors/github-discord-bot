@@ -174,3 +174,21 @@ test('deploy reports new SQL files as migrations needed', async () => {
     assert.strictEqual(context.errors.length, 0);
   });
 });
+
+test('formatOpenIssues groups ready-for-human, then needs-triage, then the rest, keeping order', () => {
+  const { formatOpenIssues } = require('../src/dispatchWorker');
+  const now = Date.parse('2026-12-10T00:00:00Z');
+  const issue = (number, labels, updated) => ({
+    number, title: `t${number}`, html_url: `u${number}`, updated_at: updated, labels: labels.map(name => ({ name })),
+  });
+  const out = formatOpenIssues([
+    issue(1, [], '2026-11-30T00:00:00Z'),
+    issue(2, ['needs-triage'], '2026-12-01T00:00:00Z'),
+    issue(3, ['Ready-For-Human', 'needs-triage'], '2026-12-02T00:00:00Z'),
+    issue(4, ['ready-for-human'], '2026-12-09T00:00:00Z'),
+  ], 'repo', now);
+
+  const order = [...out.matchAll(/Ready for human|Needs triage|Other|#\d/g)].map(m => m[0]);
+  assert.deepStrictEqual(order, ['Ready for human', '#3', '#4', 'Needs triage', '#2', 'Other', '#1']);
+  assert.match(out, /#1 t1\]\(<u1>\) — 10d since update/);
+});

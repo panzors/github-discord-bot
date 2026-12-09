@@ -9,7 +9,7 @@ const {
   isAuthorized,
 } = require('../discordInteractions');
 const { parseRepoUrl, listBranches } = require('../github');
-const { handleDispatch, handleIssues, handleDeploy, handleDeployStorybook, handleSmokeTestLive, handleDiffWithDeployed, handleDiff} = require('../dispatchWorker');
+const { handleDispatch, handleIssues, handleDeploy, handleDeployStorybook, handleSmokeTestLive, handleDiffWithDeployed, handleDiff, handleFeatureFlags, handleOpenIssues } = require('../dispatchWorker');
 
 const COMMAND_NAME = 'rune2e';
 const ISSUES_OPENED_COMMAND = 'issuesopened';
@@ -19,6 +19,8 @@ const DEPLOY_STORYBOOK_COMMAND = 'deploystorybook';
 const SMOKE_TEST_LIVE_COMMAND = 'runsmoketest';
 const DIFF_WITH_DEPLOYED_COMMAND = 'diffwithdeployed';
 const DIFF_COMMAND = 'diff';
+const FEATURE_FLAGS_COMMAND = 'featureflags';
+const OPEN_ISSUES_COMMAND = 'openissues';
 
 async function discordInteractions(request, context) {
   const rawBody = await request.text();
@@ -216,6 +218,40 @@ async function discordInteractions(request, context) {
       };
     }
 
+    if (commandName === OPEN_ISSUES_COMMAND) {
+      handleOpenIssues(
+        { applicationId: interaction.application_id, token: interaction.token },
+        context
+      ).catch(error => context.error('Background open issues fetch failed:', error.message));
+
+      context.log('Acknowledged openissues command');
+
+      return {
+        status: 200,
+        jsonBody: {
+          type: InteractionResponseType.DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE,
+          data: { flags: MessageFlags.EPHEMERAL },
+        },
+      };
+    }
+
+    if (commandName === FEATURE_FLAGS_COMMAND) {
+      handleFeatureFlags(
+        { applicationId: interaction.application_id, token: interaction.token },
+        context
+      ).catch(error => context.error('Background feature flag fetch failed:', error.message));
+
+      context.log('Acknowledged featureflags command');
+
+      return {
+        status: 200,
+        jsonBody: {
+          type: InteractionResponseType.DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE,
+          data: { flags: MessageFlags.EPHEMERAL },
+        },
+      };
+    }
+
     if (commandName !== COMMAND_NAME) {
       return {
         status: 200,
@@ -269,4 +305,4 @@ app.http('discordInteractions', {
   handler: discordInteractions,
 });
 
-module.exports = { discordInteractions, COMMAND_NAME, ISSUES_OPENED_COMMAND, ISSUES_CLOSED_COMMAND, DEPLOY_COMMAND, DEPLOY_STORYBOOK_COMMAND, SMOKE_TEST_LIVE_COMMAND, DIFF_WITH_DEPLOYED_COMMAND, DIFF_COMMAND};
+module.exports = { discordInteractions, COMMAND_NAME, ISSUES_OPENED_COMMAND, ISSUES_CLOSED_COMMAND, DEPLOY_COMMAND, DEPLOY_STORYBOOK_COMMAND, SMOKE_TEST_LIVE_COMMAND, DIFF_WITH_DEPLOYED_COMMAND, DIFF_COMMAND, FEATURE_FLAGS_COMMAND, OPEN_ISSUES_COMMAND };

@@ -133,6 +133,16 @@ const commands = [
       },
     ],
   },
+  {
+    name: 'featureflags',
+    description: 'Show how long since each feature flag last changed',
+    type: 1,
+  },
+  {
+    name: 'openissues',
+    description: 'List open issues, least recently updated first (skips wontfix / vNext)',
+    type: 1,
+  },
 ];
 
 async function main() {

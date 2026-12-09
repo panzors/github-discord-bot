@@ -11,6 +11,8 @@ with GitHub Actions workflows and repository data.
 - **`/runsmoketest`** — runs smoke tests against the live environment
 - **`/issuesopened`** — lists issues opened in the last N days
 - **`/issuesclosed`** — lists issues closed in the last N days
+- **`/openissues`** — lists open issues, least recently updated first, in *ready-for-human*, *needs-triage* and other sections; skips `wontfix` / `vNext`
+- **`/featureflags`** — lists each flag in `FeatureFlags.cs` / `featureFlags.ts` with days since a line naming it last changed (git blame via GitHub GraphQL)
 
 Example flow for `/deploy`:
 

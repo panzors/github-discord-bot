@@ -1,7 +1,7 @@
 'use strict';
 
 const { editOriginalInteractionResponse } = require('./discord');
-const { parseRepoUrl, triggerWorkflowDispatch, listIssues, getLatestRelease, compareCommits, getAddedFiles, getRecentCommits } = require('./github');
+const { parseRepoUrl, triggerWorkflowDispatch, listIssues, getLatestRelease, compareCommits, getAddedFiles, getRecentCommits, getFeatureFlagAges, listStaleOpenIssues } = require('./github');
 
 const DISCORD_MAX_CONTENT = 2000;
 
@@ -469,4 +469,120 @@ async function handleDiff(message, context) {
   }
 }
 
-module.exports = { handleDispatch, handleIssues, handleDeploy, handleDeployStorybook, handleSmokeTestLive, handleDiffWithDeployed, handleDiff, fitLines };
+/**
+ * Lists every feature flag in the target repo with how long since a line naming it last changed,
+ * oldest first, and edits the deferred reply with the result.
+ */
+async function handleFeatureFlags(message, context) {
+  const { applicationId, token } = message;
+
+  if (!process.env.TARGET_REPO_URL || !process.env.TARGET_GITHUB_TOKEN) {
+    try {
+      await editOriginalInteractionResponse({
+        applicationId,
+        token,
+        payload: { content: 'Nothing happened because no action has been configured.' },
+      });
+    } catch (error) {
+      context.error('Failed to post unconfigured response to Discord:', error.message);
+    }
+    return;
+  }
+
+  try {
+    const { owner, repo } = parseRepoUrl(process.env.TARGET_REPO_URL);
+    const flags = await getFeatureFlagAges({ token: process.env.TARGET_GITHUB_TOKEN, owner, repo });
+    const repoLink = `[${owner}/${repo}](https://github.com/${owner}/${repo})`;
+
+    let content;
+    if (flags.length === 0) {
+      content = `No feature flags found in ${repoLink}.`;
+    } else {
+      const lines = flags
+        .sort((a, b) => a.commit.committedDate.localeCompare(b.commit.committedDate))
+        .map(f => {
+          const days = Math.floor((Date.now() - new Date(f.commit.committedDate)) / 86_400_000);
+          return `• \`${f.name}\` — **${days} day${days === 1 ? '' : 's'}** since last change ([\`${f.commit.oid.slice(0, 7)}\`](${f.commit.url}), ${f.commit.committedDate.slice(0, 10)})`;
+        });
+      content = fitLines(`**Feature flags** — ${repoLink}, oldest first:\n`, lines, '', 'flag');
+    }
+
+    await editOriginalInteractionResponse({ applicationId, token, payload: { content } });
+  } catch (error) {
+    context.error('Failed to fetch feature flags:', error.message);
+    try {
+      await editOriginalInteractionResponse({
+        applicationId,
+        token,
+        payload: { content: `❌ Failed to fetch feature flags: ${error.message}` },
+      });
+    } catch (followUpError) {
+      context.error('Failed to post failure follow-up to Discord:', followUpError.message);
+    }
+  }
+}
+
+/**
+ * Formats open issues into ready-for-human / needs-triage / other sections, keeping the
+ * incoming (least recently updated first) order within each. An issue with both labels shows
+ * only under ready-for-human.
+ */
+function formatOpenIssues(issues, repoLink, now = Date.now()) {
+  const has = (issue, label) => issue.labels.some(l => l.name.toLowerCase() === label);
+  const line = i => {
+    const days = Math.floor((now - new Date(i.updated_at)) / 86_400_000);
+    return `• [#${i.number} ${i.title}](<${i.html_url}>) — ${days}d since update`;
+  };
+  const ready = issues.filter(i => has(i, 'ready-for-human'));
+  const triage = issues.filter(i => !ready.includes(i) && has(i, 'needs-triage'));
+  const other = issues.filter(i => !ready.includes(i) && !triage.includes(i));
+
+  const lines = [];
+  for (const [title, group] of [['🙋 **Ready for human**', ready], ['🏷️ **Needs triage**', triage], ['**Other**', other]]) {
+    if (group.length === 0) continue;
+    lines.push(`\n${title} (${group.length})`, ...group.map(line));
+  }
+  return fitLines(`**${issues.length} open issue${issues.length === 1 ? '' : 's'}** — ${repoLink}, oldest update first:`, lines, '', 'line');
+}
+
+/**
+ * Lists open issues by staleness (see formatOpenIssues) and edits the deferred reply with the result.
+ */
+async function handleOpenIssues(message, context) {
+  const { applicationId, token } = message;
+
+  if (!process.env.TARGET_REPO_URL || !process.env.TARGET_GITHUB_TOKEN) {
+    try {
+      await editOriginalInteractionResponse({
+        applicationId,
+        token,
+        payload: { content: 'Nothing happened because no action has been configured.' },
+      });
+    } catch (error) {
+      context.error('Failed to post unconfigured response to Discord:', error.message);
+    }
+    return;
+  }
+
+  try {
+    const { owner, repo } = parseRepoUrl(process.env.TARGET_REPO_URL);
+    const issues = await listStaleOpenIssues({ token: process.env.TARGET_GITHUB_TOKEN, owner, repo });
+    const repoLink = `[${owner}/${repo}](https://github.com/${owner}/${repo})`;
+    const content = issues.length === 0 ? `No open issues in ${repoLink}.` : formatOpenIssues(issues, repoLink);
+
+    await editOriginalInteractionResponse({ applicationId, token, payload: { content } });
+  } catch (error) {
+    context.error('Failed to fetch open issues:', error.message);
+    try {
+      await editOriginalInteractionResponse({
+        applicationId,
+        token,
+        payload: { content: `❌ Failed to fetch open issues: ${error.message}` },
+      });
+    } catch (followUpError) {
+      context.error('Failed to post failure follow-up to Discord:', followUpError.message);
+    }
+  }
+}
+
+module.exports = { handleDispatch, handleIssues, handleDeploy, handleDeployStorybook, handleSmokeTestLive, handleDiffWithDeployed, handleDiff, handleFeatureFlags, handleOpenIssues, formatOpenIssues, fitLines };
