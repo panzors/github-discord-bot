@@ -1,7 +1,7 @@
 'use strict';
 
 const { editOriginalInteractionResponse } = require('./discord');
-const { parseRepoUrl, triggerWorkflowDispatch, listIssues, getLatestRelease, compareCommits, getAddedFiles, getRecentCommits } = require('./github');
+const { parseRepoUrl, triggerWorkflowDispatch, listIssues, getLatestRelease, compareCommits, getAddedFiles, getRecentCommits, getFeatureFlagAges } = require('./github');
 
 const DISCORD_MAX_CONTENT = 2000;
 
@@ -469,4 +469,57 @@ async function handleDiff(message, context) {
   }
 }
 
-module.exports = { handleDispatch, handleIssues, handleDeploy, handleDeployStorybook, handleSmokeTestLive, handleDiffWithDeployed, handleDiff, fitLines };
+/**
+ * Lists every feature flag in the target repo with how long since a line naming it last changed,
+ * oldest first, and edits the deferred reply with the result.
+ */
+async function handleFeatureFlags(message, context) {
+  const { applicationId, token } = message;
+
+  if (!process.env.TARGET_REPO_URL || !process.env.TARGET_GITHUB_TOKEN) {
+    try {
+      await editOriginalInteractionResponse({
+        applicationId,
+        token,
+        payload: { content: 'Nothing happened because no action has been configured.' },
+      });
+    } catch (error) {
+      context.error('Failed to post unconfigured response to Discord:', error.message);
+    }
+    return;
+  }
+
+  try {
+    const { owner, repo } = parseRepoUrl(process.env.TARGET_REPO_URL);
+    const flags = await getFeatureFlagAges({ token: process.env.TARGET_GITHUB_TOKEN, owner, repo });
+    const repoLink = `[${owner}/${repo}](https://github.com/${owner}/${repo})`;
+
+    let content;
+    if (flags.length === 0) {
+      content = `No feature flags found in ${repoLink}.`;
+    } else {
+      const lines = flags
+        .sort((a, b) => a.commit.committedDate.localeCompare(b.commit.committedDate))
+        .map(f => {
+          const days = Math.floor((Date.now() - new Date(f.commit.committedDate)) / 86_400_000);
+          return `• \`${f.name}\` — **${days} day${days === 1 ? '' : 's'}** since last change ([\`${f.commit.oid.slice(0, 7)}\`](${f.commit.url}), ${f.commit.committedDate.slice(0, 10)})`;
+        });
+      content = fitLines(`**Feature flags** — ${repoLink}, oldest first:\n`, lines, '', 'flag');
+    }
+
+    await editOriginalInteractionResponse({ applicationId, token, payload: { content } });
+  } catch (error) {
+    context.error('Failed to fetch feature flags:', error.message);
+    try {
+      await editOriginalInteractionResponse({
+        applicationId,
+        token,
+        payload: { content: `❌ Failed to fetch feature flags: ${error.message}` },
+      });
+    } catch (followUpError) {
+      context.error('Failed to post failure follow-up to Discord:', followUpError.message);
+    }
+  }
+}
+
+module.exports = { handleDispatch, handleIssues, handleDeploy, handleDeployStorybook, handleSmokeTestLive, handleDiffWithDeployed, handleDiff, handleFeatureFlags, fitLines };

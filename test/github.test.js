@@ -140,3 +140,30 @@ test('getLatestRelease returns the tag, and null when the repo has no releases',
     global.fetch = original;
   }
 });
+
+test('mergeFlagAges takes the latest commit across lines naming each flag, in C# and TS', () => {
+  const { mergeFlagAges } = require('../src/github');
+  const old = { oid: 'a', committedDate: '2026-01-01T00:00:00Z', url: 'u1' };
+  const recent = { oid: 'b', committedDate: '2026-06-01T00:00:00Z', url: 'u2' };
+  const flags = new Map();
+
+  const cs = [
+    '  public const string OrgPlanPicker = "org_plan_picker";',
+    '  public const string StaffAccountDeletion = "staff_account_deletion";',
+    '  [OrgPlanPicker] = FlagDefault.OnInTest,',
+  ].join('\n');
+  mergeFlagAges(flags, cs, [
+    { startingLine: 1, endingLine: 2, commit: old },
+    { startingLine: 3, endingLine: 3, commit: recent },
+  ]);
+
+  const ts = [
+    "  OrgPlanPicker: 'org_plan_picker',",
+    "export const FEATURE_FLAGS_HEADER = 'X-Feature-Flags'",
+  ].join('\n');
+  mergeFlagAges(flags, ts, [{ startingLine: 1, endingLine: 2, commit: old }]);
+
+  assert.deepStrictEqual([...flags.keys()].sort(), ['org_plan_picker', 'staff_account_deletion']);
+  assert.strictEqual(flags.get('org_plan_picker').commit.oid, 'b');
+  assert.strictEqual(flags.get('staff_account_deletion').commit.oid, 'a');
+});

@@ -379,4 +379,92 @@ async function getRecentCommits({ token, owner, repo, branch = 'main', count = 1
   }));
 }
 
-module.exports = { parseRepoUrl, triggerWorkflowDispatch, listBranches, listIssues, getLatestRelease, getBranchCommitSha, compareCommits, getAddedFiles, getRecentCommits };
+const FLAG_FILE_NAMES = ['featureflags.cs', 'featureflags.ts'];
+
+const BLAME_QUERY = `query($owner: String!, $repo: String!, $path: String!, $expr: String!) {
+  repository(owner: $owner, name: $repo) {
+    defaultBranchRef { target { ... on Commit { blame(path: $path) { ranges {
+      startingLine endingLine commit { oid committedDate url }
+    } } } } }
+    object(expression: $expr) { ... on Blob { text } }
+  }
+}`;
+
+// Matches `public const string Name = "name"` (C#) and `Name: 'name'` (TS object entry).
+const FLAG_DECLARATION = /^\s*(?:public\s+const\s+string\s+)?([A-Z]\w*)\s*[=:]\s*["']([a-z0-9_]+)["']/gm;
+
+/**
+ * Adds each flag declared in `text` to `flags` (keyed by snake_case name), with the latest
+ * commit that touched any line naming it (declaration, defaults entry, ...).
+ *
+ * @param {Map<string, {name: string, commit: {oid: string, committedDate: string, url: string}}>} flags
+ * @param {string} text - File contents.
+ * @param {Array<{startingLine: number, endingLine: number, commit: object}>} ranges - GraphQL blame ranges.
+ */
+function mergeFlagAges(flags, text, ranges) {
+  const lines = text.split('\n');
+  for (const [, identifier, name] of text.matchAll(FLAG_DECLARATION)) {
+    const pattern = new RegExp(`\\b${identifier}\\b`);
+    for (let i = 0; i < lines.length; i++) {
+      if (!pattern.test(lines[i])) continue;
+      const commit = ranges.find(r => i + 1 >= r.startingLine && i + 1 <= r.endingLine)?.commit;
+      const current = flags.get(name);
+      if (commit && (!current || commit.committedDate > current.commit.committedDate)) {
+        flags.set(name, { name, commit });
+      }
+    }
+  }
+}
+
+/**
+ * Finds every FeatureFlags.cs / featureFlags.ts on the default branch and returns each flag
+ * with the last commit that changed a line naming it (via GraphQL blame).
+ *
+ * shortcut: the recursive tree API truncates past ~100k entries; switch to code search if the repo gets that big.
+ *
+ * @returns {Promise<Array<{name: string, commit: {oid: string, committedDate: string, url: string}}>>}
+ */
+async function getFeatureFlagAges({ token, owner, repo }) {
+  if (!token) {
+    throw new Error('Missing GitHub token. Set the TARGET_GITHUB_TOKEN setting.');
+  }
+
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    Accept: 'application/vnd.github+json',
+    'X-GitHub-Api-Version': '2022-11-28',
+    'User-Agent': 'github-discord-bot',
+  };
+
+  const treeResponse = await fetch(`${GITHUB_API_BASE}/repos/${owner}/${repo}/git/trees/HEAD?recursive=1`, { headers });
+  if (!treeResponse.ok) {
+    const text = await treeResponse.text().catch(() => '');
+    throw new Error(`GitHub tree API returned ${treeResponse.status} ${treeResponse.statusText}: ${text}`);
+  }
+  const { tree } = await treeResponse.json();
+  const paths = tree
+    .filter(e => e.type === 'blob' && FLAG_FILE_NAMES.includes(e.path.split('/').pop().toLowerCase()))
+    .map(e => e.path);
+
+  const flags = new Map();
+  for (const path of paths) {
+    const response = await fetch(`${GITHUB_API_BASE}/graphql`, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: BLAME_QUERY, variables: { owner, repo, path, expr: `HEAD:${path}` } }),
+    });
+    if (!response.ok) {
+      const text = await response.text().catch(() => '');
+      throw new Error(`GitHub GraphQL API returned ${response.status} ${response.statusText}: ${text}`);
+    }
+    const { data, errors } = await response.json();
+    if (errors?.length) {
+      throw new Error(`GitHub GraphQL error: ${errors[0].message}`);
+    }
+    mergeFlagAges(flags, data.repository.object?.text ?? '', data.repository.defaultBranchRef.target.blame.ranges);
+  }
+
+  return [...flags.values()];
+}
+
+module.exports = { parseRepoUrl, triggerWorkflowDispatch, listBranches, listIssues, getLatestRelease, getBranchCommitSha, compareCommits, getAddedFiles, getRecentCommits, mergeFlagAges, getFeatureFlagAges };

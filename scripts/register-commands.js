@@ -133,6 +133,11 @@ const commands = [
       },
     ],
   },
+  {
+    name: 'featureflags',
+    description: 'Show how long since each feature flag last changed',
+    type: 1,
+  },
 ];
 
 async function main() {
