@@ -467,4 +467,37 @@ async function getFeatureFlagAges({ token, owner, repo }) {
   return [...flags.values()];
 }
 
-module.exports = { parseRepoUrl, triggerWorkflowDispatch, listBranches, listIssues, getLatestRelease, getBranchCommitSha, compareCommits, getAddedFiles, getRecentCommits, mergeFlagAges, getFeatureFlagAges };
+/**
+ * Lists open issues (not PRs), least recently updated first, skipping any labelled wontfix or vNext.
+ *
+ * shortcut: one search page, so at most the 100 stalest issues; paginate if the backlog outgrows that.
+ *
+ * @returns {Promise<Array<{number: number, title: string, html_url: string, updated_at: string, labels: Array<{name: string}>}>>}
+ */
+async function listStaleOpenIssues({ token, owner, repo }) {
+  if (!token) {
+    throw new Error('Missing GitHub token. Set the TARGET_GITHUB_TOKEN setting.');
+  }
+
+  const q = `repo:${owner}/${repo} is:issue is:open -label:wontfix -label:vNext`;
+  const url = `${GITHUB_API_BASE}/search/issues?q=${encodeURIComponent(q)}&sort=updated&order=asc&per_page=100`;
+
+  const response = await fetch(url, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+      'User-Agent': 'github-discord-bot',
+    },
+  });
+
+  if (!response.ok) {
+    const text = await response.text().catch(() => '');
+    throw new Error(`GitHub search API returned ${response.status} ${response.statusText}: ${text}`);
+  }
+
+  const { items } = await response.json();
+  return items;
+}
+
+module.exports = { parseRepoUrl, triggerWorkflowDispatch, listBranches, listIssues, getLatestRelease, getBranchCommitSha, compareCommits, getAddedFiles, getRecentCommits, mergeFlagAges, getFeatureFlagAges, listStaleOpenIssues };
